@@ -1,7 +1,5 @@
 """Tests for provider adaptation, prompt assembly and rewrite validation."""
 
-import asyncio
-
 import pytest
 
 from src.config import FieldLabel, ServiceConfig
@@ -22,14 +20,14 @@ from src.rewrite import (
 # ---------------------------------------------------------------------------
 
 
-def test_langchain_llm_client_delegates_async_invocation() -> None:
-    """Delegate async invocation through the provider-neutral client."""
+def test_langchain_llm_client_delegates_invocation() -> None:
+    """Delegate invocation through the provider-neutral client."""
 
     class Model:
-        async def ainvoke(self, messages):
+        def invoke(self, messages):
             return {"generated_text": "Vul het formulier in."}
 
-    result = asyncio.run(LangChainLlmClient(Model()).ainvoke([]))
+    result = LangChainLlmClient(Model()).invoke([])
 
     assert result == {"generated_text": "Vul het formulier in."}
 
@@ -130,22 +128,20 @@ def test_rewrite_text_retries_connection_failure() -> None:
     class FlakyLLM:
         calls = 0
 
-        async def ainvoke(self, messages):
+        def invoke(self, messages):
             self.calls += 1
             if self.calls == 1:
                 raise ConnectionError("temporary")
             return {"generated_text": "Vul het formulier in."}
 
     config = ServiceConfig()
-    result = asyncio.run(
-        rewrite_text(
-            config,
-            FlakyLLM(),
-            field="dct:title",
-            address_form="nl-be-x-formal",
-            guideline_text="Gebruik actieve zinnen.",
-            text="De aanvrager vult het formulier in.",
-        )
+    result = rewrite_text(
+        config,
+        FlakyLLM(),
+        field="dct:title",
+        address_form="nl-be-x-formal",
+        guideline_text="Gebruik actieve zinnen.",
+        text="De aanvrager vult het formulier in.",
     )
 
     rewrite, usage = result

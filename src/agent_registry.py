@@ -96,7 +96,7 @@ def wait_for_triplestore() -> None:
 
 def get_agent_uri() -> str:
     if not _agent_uri:
-        raise ValueError("Requested agent uri, but the agent was not registered.")
+        raise ValueError("De URI van de agent is opgevraagd, maar de agent is niet geregistreerd.")
     return _agent_uri
 
 
@@ -201,9 +201,9 @@ def fetch_config() -> dict[str, Any]:
             compose = raw_compose["services"][COMPOSE_SERVICE]
     except Exception as error:
         raise ValueError(
-            f"Could not find valid compose file at {COMPOSE_FILE} with service "
-            f"{COMPOSE_SERVICE}. A compose file with a service is necessary "
-            "to find the image version and configuration of the ai system used"
+            f"Er is geen geldig compose-bestand gevonden op {COMPOSE_FILE} met service "
+            f"{COMPOSE_SERVICE}. Een compose-bestand met een service is nodig om de "
+            "imageversie en configuratie van het gebruikte AI-systeem te vinden."
         ) from error
 
     mounts: dict[str, str] = {}
