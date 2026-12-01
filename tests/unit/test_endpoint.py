@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import pytest
@@ -41,7 +42,7 @@ class FakeLlm:
         self.calls = 0
         self.messages = []
 
-    async def ainvoke(self, messages):
+    def invoke(self, messages):
         self.calls += 1
         self.messages.append(messages)
         if self.error:
@@ -127,7 +128,15 @@ def configured_client(monkeypatch):
     monkeypatch.setattr(web, "get_store", lambda: store)
     monkeypatch.setattr(web, "get_agent", lambda: "http://example.org/agent/1")
     # Run the background rewrite inline so tests can assert on its outcome.
-    monkeypatch.setattr(web, "Thread", lambda target: SimpleNamespace(start=target))
+    def submit_inline(target):
+        future = Future()
+        try:
+            future.set_result(target())
+        except Exception as error:
+            future.set_exception(error)
+        return future
+
+    monkeypatch.setattr(web, "rewrite_executor", SimpleNamespace(submit=submit_inline))
     with service_app.test_client() as client:
         yield client, llm, store
 
@@ -304,5 +313,3 @@ def test_model_failure_fails_task_without_writing_attempt(configured_client, mon
     assert store.task is not None
     assert store.execution_status == "failed"
     assert not store.writes
-
-

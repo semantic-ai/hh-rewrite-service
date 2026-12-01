@@ -38,6 +38,7 @@ class LimitsConfig(BaseModel):
 
     max_input_length: int = 4000
     max_attempts: int = 20
+    max_concurrent_rewrites: int = Field(default=2, ge=1)
     retries: int = 1
 
 

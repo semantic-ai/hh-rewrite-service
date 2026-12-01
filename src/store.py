@@ -201,7 +201,14 @@ class Store:
         status: str,
         modified_at: datetime,
         triples: str = "",
+        *,
+        require_both: bool = True,
     ) -> None:
+        required_resources = (
+            f"{sparql_escape_uri(activity_uri)} a <{TASK_TYPE}> .\n"
+            f"{sparql_escape_uri(job_uri)} a <{JOB_TYPE}> ."
+            if require_both else ""
+        )
         template_update(f"""DELETE {{
             ?resource <{ADMS}status> ?status ;
                 <{DCT}modified> ?modified .
@@ -210,19 +217,36 @@ class Store:
                 <{DCT}modified> {_datetime(modified_at)} .
             {triples}
         }} WHERE {{
-            {sparql_escape_uri(activity_uri)} a <{TASK_TYPE}> ;
-                <{ADMS}status> ?taskStatus ;
-                <{DCT}modified> ?taskModified .
-            {sparql_escape_uri(job_uri)} a <{JOB_TYPE}> ;
-                <{ADMS}status> ?jobStatus ;
-                <{DCT}modified> ?jobModified .
-            VALUES ?resource {{ {sparql_escape_uri(activity_uri)} {sparql_escape_uri(job_uri)} }}
-            ?resource <{ADMS}status> ?status ;
-                <{DCT}modified> ?modified .
+            {required_resources}
+            VALUES (?resource ?type) {{
+                ({sparql_escape_uri(activity_uri)} <{TASK_TYPE}>)
+                ({sparql_escape_uri(job_uri)} <{JOB_TYPE}>)
+            }}
+            ?resource a ?type .
+            OPTIONAL {{ ?resource <{ADMS}status> ?status . }}
+            OPTIONAL {{ ?resource <{DCT}modified> ?modified . }}
+            OPTIONAL {{
+                ?resource a <{TASK_TYPE}> .
+                BIND(?resource AS ?activity)
+            }}
         }}""")
         result = template_query(f"""SELECT DISTINCT ?resource WHERE {{
-            VALUES ?resource {{ {sparql_escape_uri(activity_uri)} {sparql_escape_uri(job_uri)} }}
-            ?resource <{ADMS}status> {sparql_escape_uri(status)} .
+            VALUES (?resource ?type) {{
+                ({sparql_escape_uri(activity_uri)} <{TASK_TYPE}>)
+                ({sparql_escape_uri(job_uri)} <{JOB_TYPE}>)
+            }}
+            ?resource a ?type ;
+                <{ADMS}status> {sparql_escape_uri(status)} ;
+                <{DCT}modified> ?modified .
+            FILTER (?modified = {_datetime(modified_at)})
+            FILTER NOT EXISTS {{
+                ?resource <{ADMS}status> ?otherStatus .
+                FILTER (!sameTerm(?otherStatus, {sparql_escape_uri(status)}))
+            }}
+            FILTER NOT EXISTS {{
+                ?resource <{DCT}modified> ?otherModified .
+                FILTER (!COALESCE(?otherModified = {_datetime(modified_at)}, false))
+            }}
         }}""")
         resources = {
             binding["resource"]["value"]
@@ -240,21 +264,23 @@ class Store:
         )
 
     def fail_rewrite_task(self, activity_uri: str, job_uri: str, error: Exception) -> None:
-        """Fail the task and job together, retaining a linked error resource."""
+        """Fail existing task and job resources, retaining a linked error resource."""
 
         ended_at = datetime.now(timezone.utc)
         error_uri = f"{ERROR_URI_PREFIX}{uuid.uuid4()}"
         triples = f"""
-            {sparql_escape_uri(activity_uri)} <{TASK}error> {sparql_escape_uri(error_uri)} ;
-                <{PROV}endedAtTime> {_datetime(ended_at)} .
-            {sparql_escape_uri(job_uri)} <{TASK}error> {sparql_escape_uri(error_uri)} .
+            ?resource <{TASK}error> {sparql_escape_uri(error_uri)} .
+            ?activity <{PROV}endedAtTime> {_datetime(ended_at)} .
             {sparql_escape_uri(error_uri)} a <{OSLC}Error> ;
                 <{MU}uuid> {sparql_escape(error_uri.rsplit('/', 1)[-1])} ;
                 <{DCT}modified> {_datetime(ended_at)} ;
                 <{DCT}references> {sparql_escape_uri(activity_uri)} ;
                 <{OSLC}message> {sparql_escape(f"{type(error).__name__}: {error}")} .
         """
-        self._update_execution_status(activity_uri, job_uri, JOB_STATUS["FAILED"], ended_at, triples)
+        self._update_execution_status(
+            activity_uri, job_uri, JOB_STATUS["FAILED"], ended_at, triples,
+            require_both=False,
+        )
 
     def write_generation_activity(
         self,
@@ -272,7 +298,7 @@ class Store:
         tokens_out: int = 0,
         duration: float | None = None,
     ) -> None:
-        """Write the result/provenance and complete the task and job atomically."""
+        """Write the result/provenance and complete the task and job in one update."""
 
         activity_lines = [
             f"{sparql_escape_uri(activity_uri)} a <{PROV}Activity> ;",

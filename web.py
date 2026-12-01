@@ -7,13 +7,13 @@ mapping, dependency adapters and endpoint orchestration.
 
 from __future__ import annotations
 
-import asyncio
 import builtins
 import json
 import logging
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
-from threading import Thread
+from threading import local
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -56,6 +56,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger("hh-rewrite-service")
 bp = Blueprint("hh_rewrite", __name__)
 AGENT_URI = "http://lblod.data.gift/id/components/hh-rewrite/v1.0.0"
+MAX_CONCURRENT_REWRITES = get_config().limits.max_concurrent_rewrites
+rewrite_executor = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REWRITES)
+_llm_client = local()
+
+
+def _log_rewrite_error(future: Future[None]) -> None:
+    if not future.cancelled():
+        error = future.exception()
+        if error is not None:
+            logger.error(
+                "Onverwachte fout bij achtergrondtaak voor herschrijven",
+                exc_info=(type(error), error, error.__traceback__),
+            )
 
 
 def _startup() -> None:
@@ -93,9 +106,11 @@ def _http_error(error: HTTPException) -> Response:
 
 
 def get_llm() -> Any:
-    """Create the configured language-model client."""
+    """Reuse the configured language-model client within each worker thread."""
 
-    return make_llm(get_config())
+    if not hasattr(_llm_client, "client"):
+        _llm_client.client = make_llm(get_config())
+    return _llm_client.client
 
 
 def get_store() -> Store:
@@ -124,7 +139,6 @@ def create_rewrite() -> Response:
     """Create a task and return its URI while the rewrite runs in the background."""
 
     task_uris: tuple[str, str] | None = None
-
     def fail_task(error: Exception) -> None:
         if task_uris is not None:
             try:
@@ -194,6 +208,7 @@ def create_rewrite() -> Response:
         activity_uuid = str(uuid.uuid4())
         activity_uri = f"{DATA_URI_BASE}generation-activities/{activity_uuid}"
         job_uri = f"{JOB_URI_PREFIX}{uuid.uuid4()}"
+        task_uris = (activity_uri, job_uri)
         store.create_task(
             activity_uri=activity_uri,
             job_uri=job_uri,
@@ -203,22 +218,19 @@ def create_rewrite() -> Response:
             attempt_number=attempt_number,
             original_text=original_text,
         )
-        task_uris = (activity_uri, job_uri)
 
         @copy_current_request_context
         def run_rewrite() -> None:
             try:
                 started_at = datetime.now(timezone.utc)
                 store.start_rewrite_task(activity_uri, job_uri, started_at)
-                result, usage = asyncio.run(
-                    rewrite_text(
-                        config,
-                        get_llm(),
-                        field=prompt_field,
-                        address_form=prompt_address_form,
-                        guideline_text=guideline_text,
-                        text=original_text,
-                    )
+                result, usage = rewrite_text(
+                    config,
+                    get_llm(),
+                    field=prompt_field,
+                    address_form=prompt_address_form,
+                    guideline_text=guideline_text,
+                    text=original_text,
                 )
                 ended_at = datetime.now(timezone.utc)
 
@@ -240,7 +252,8 @@ def create_rewrite() -> Response:
                 logger.exception("Taak voor herschrijven %s is mislukt", activity_uri)
                 fail_task(error)
 
-        Thread(target=run_rewrite).start()
+        future = rewrite_executor.submit(run_rewrite)
+        future.add_done_callback(_log_rewrite_error)
         return Response(
             json.dumps(
                 {
@@ -256,8 +269,6 @@ def create_rewrite() -> Response:
         logger.exception("Aanvraag voor herschrijven is mislukt")
         fail_task(error)
         return _error(500, "rewrite_failed", "De aanvraag kon niet worden verwerkt.")
-
-
 # The template publishes its Flask app on builtins before importing this
 # module. Without it (e.g. unit tests mounting bp on their own app) there is
 # nothing to register on and no triplestore to wait for.
