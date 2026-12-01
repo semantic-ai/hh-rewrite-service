@@ -136,7 +136,7 @@ def make_llm(config: ServiceConfig) -> Any:
             temperature=config.llm.temperature,
         )
         return LangChainLlmClient(model.with_structured_output(RewriteResult, include_raw=True))
-    raise ValueError(f"Unsupported LLM provider: {config.llm.provider}")
+    raise ValueError(f"De geconfigureerde modelprovider wordt niet ondersteund: {config.llm.provider}")
 
 
 # ---------------------------------------------------------------------------
@@ -199,14 +199,14 @@ def validate_output(value: Any) -> RewriteResult:
     else:
         text = value
     if not isinstance(text, str):
-        raise RewriteValidationError("Model output did not contain text")
+        raise RewriteValidationError("Het modelresultaat bevat geen tekst.")
     text = text.strip()
     if _PREAMBLE_PATTERN.match(text):
-        raise RewriteValidationError("Model output contained a preamble")
+        raise RewriteValidationError("Het modelresultaat bevat een preambule.")
     if not text:
-        raise RewriteValidationError("Model output was empty")
+        raise RewriteValidationError("Het modelresultaat is leeg.")
     if _REFUSAL_PATTERN.match(text):
-        raise RewriteValidationError("Model refused the rewrite")
+        raise RewriteValidationError("Het model heeft het herschrijven geweigerd.")
     return RewriteResult(generated_text=text)
 
 
@@ -318,7 +318,7 @@ async def rewrite_text(
             if isinstance(response, dict) and "parsed" in response:
                 if response["parsing_error"]:
                     raise RewriteValidationError(
-                        "Model output parsing failed"
+                        "Het modelresultaat kon niet worden verwerkt."
                     )
 
                 return validate_output(response["parsed"]), usage
@@ -331,10 +331,10 @@ async def rewrite_text(
         except (ConnectionError, TimeoutError, asyncio.TimeoutError) as error:
             if attempt >= config.limits.retries:
                 raise RewriteProviderError(
-                    "Model provider did not respond"
+                    "De modelprovider heeft niet gereageerd."
                 ) from error
 
         except Exception as error:
-            raise RewriteProviderError("Model provider failed") from error
+            raise RewriteProviderError("De aanroep van de modelprovider is mislukt.") from error
 
-    raise RewriteProviderError("Model provider failed")
+    raise RewriteProviderError("De aanroep van de modelprovider is mislukt.")

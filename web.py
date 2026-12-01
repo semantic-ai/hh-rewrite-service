@@ -71,7 +71,7 @@ def _startup() -> None:
 def _error(status_code: int, code: str, message: str) -> Response:
     """Return an error as { code, message }, like lpdc-management-service."""
 
-    logger.warning("Rewrite error %s: %s", code, message)
+    logger.warning("Fout bij herschrijven %s: %s", code, message)
     return Response(
         json.dumps({"code": code, "message": message}, ensure_ascii=False),
         status=status_code,
@@ -130,7 +130,7 @@ def create_rewrite() -> Response:
             try:
                 store.fail_rewrite_task(*task_uris, error)
             except Exception:
-                logger.exception("Failed to persist failure for rewrite task %s", task_uris[0])
+                logger.exception("Kon de fout bij herschrijftaak %s niet opslaan", task_uris[0])
 
     try:
         store = get_store()
@@ -140,8 +140,8 @@ def create_rewrite() -> Response:
         try:
             payload = RewriteRequest.model_validate(request.get_json(silent=True))
         except (ValueError, ValidationError):
-            logger.debug("Invalid rewrite request")
-            return _error(400, "invalid_request", "Request body is invalid")
+            logger.debug("Ongeldige aanvraag voor herschrijven")
+            return _error(400, "invalid_request", "De aanvraag bevat ongeldige gegevens.")
 
         original_text = payload.original_text
         related_subject = payload.related_subject
@@ -152,11 +152,11 @@ def create_rewrite() -> Response:
             return _error(
                 400,
                 "invalid_related_field",
-                "related-field must be an absolute predicate URI",
+                "Het veld 'related-field' moet een volledige predicaat-URI zijn.",
             )
 
         if not original_text.strip():
-            return _error(422, "empty_text", "original-text must not be empty")
+            return _error(422, "empty_text", "original-text mag niet leeg zijn.")
         if len(original_text) > config.limits.max_input_length:
             return _error(
                 413,
@@ -172,7 +172,7 @@ def create_rewrite() -> Response:
         else:
             public_service = store.resolve_by_uuid(public_service_id, INSTANCE_PUBLIC_SERVICE)
         if public_service is None:
-            return _error(404, "public_service_not_found", "Public service not found")
+            return _error(404, "public_service_not_found", "De public service is niet gevonden.")
 
         guideline_text = config.rewrite.guidelines
         field_generation_uri = store.find_or_create_field_generation(
@@ -237,7 +237,7 @@ def create_rewrite() -> Response:
                     duration=usage.duration,
                 )
             except Exception as error:
-                logger.exception("Rewrite task %s failed", activity_uri)
+                logger.exception("Taak voor herschrijven %s is mislukt", activity_uri)
                 fail_task(error)
 
         Thread(target=run_rewrite).start()
@@ -253,9 +253,9 @@ def create_rewrite() -> Response:
             mimetype="application/json",
         )
     except Exception as error:
-        logger.exception("Rewrite request failed")
+        logger.exception("Aanvraag voor herschrijven is mislukt")
         fail_task(error)
-        return _error(500, "rewrite_failed", "The rewrite request failed")
+        return _error(500, "rewrite_failed", "De aanvraag kon niet worden verwerkt.")
 
 
 # The template publishes its Flask app on builtins before importing this

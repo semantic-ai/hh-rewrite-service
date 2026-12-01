@@ -229,7 +229,7 @@ class Store:
             for binding in result.get("results", {}).get("bindings", [])
         }
         if resources != {activity_uri, job_uri}:
-            raise RuntimeError(f"Could not update rewrite job and task to {status}")
+            raise RuntimeError(f"De herschrijftaak en -job konden niet worden bijgewerkt naar {status}.")
 
     def start_rewrite_task(
         self, activity_uri: str, job_uri: str, started_at: datetime
