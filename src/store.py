@@ -252,7 +252,7 @@ class Store:
             binding["resource"]["value"]
             for binding in result.get("results", {}).get("bindings", [])
         }
-        if resources != {activity_uri, job_uri}:
+        if not resources or (require_both and resources != {activity_uri, job_uri}):
             raise RuntimeError(f"De herschrijftaak en -job konden niet worden bijgewerkt naar {status}.")
 
     def start_rewrite_task(
