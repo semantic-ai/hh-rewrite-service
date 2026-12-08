@@ -1,20 +1,20 @@
 """Provider-independent rewrite orchestration and output validation.
 
 This module keeps provider-specific construction at the edge. The endpoint
-works with a small async client boundary, while this module owns prompt
+works with a small synchronous client boundary, while this module owns prompt
 assembly, structured output validation and retries.
 """
 
 from __future__ import annotations
 
-import asyncio
-import inspect
 import json
+import math
 import re
 
 import time
 from typing import Any
 
+import httpx
 from pydantic import BaseModel
 
 from .config import ServiceConfig
@@ -66,20 +66,17 @@ _PREAMBLE_PATTERN = re.compile(
 
 
 class LangChainLlmClient:
-    """Small async client boundary around a configured LangChain runnable."""
+    """Small synchronous client boundary around a configured LangChain runnable."""
 
     def __init__(self, model: Any) -> None:
         """Store the configured runnable without coupling callers to LangChain."""
 
         self.model = model
 
-    async def ainvoke(self, messages: list[dict[str, str]]) -> Any:
-        """Invoke either an async or synchronous LangChain runnable."""
+    def invoke(self, messages: list[dict[str, str]]) -> Any:
+        """Invoke the configured LangChain runnable."""
 
-        result = self.model.ainvoke(messages)
-        if inspect.isawaitable(result):
-            return await result
-        return result
+        return self.model.invoke(messages)
 
 
 def _wrap_plain_output(message: Any) -> dict[str, Any]:
@@ -115,6 +112,7 @@ def make_llm(config: ServiceConfig) -> Any:
             model=config.llm.model_name,
             base_url=config.llm.base_url,
             temperature=config.llm.temperature,
+            client_kwargs={"timeout": config.llm.timeout},
             # Ollama silently truncates prompts beyond its small default window.
             num_ctx=config.llm.num_ctx,
             # Hidden thinking makes structured output many times slower.
@@ -134,9 +132,10 @@ def make_llm(config: ServiceConfig) -> Any:
             api_key=config.llm.api_key,
             endpoint=config.llm.base_url,
             temperature=config.llm.temperature,
+            timeout=math.ceil(config.llm.timeout),
         )
         return LangChainLlmClient(model.with_structured_output(RewriteResult, include_raw=True))
-    raise ValueError(f"Unsupported LLM provider: {config.llm.provider}")
+    raise ValueError(f"De geconfigureerde modelprovider wordt niet ondersteund: {config.llm.provider}")
 
 
 # ---------------------------------------------------------------------------
@@ -199,14 +198,14 @@ def validate_output(value: Any) -> RewriteResult:
     else:
         text = value
     if not isinstance(text, str):
-        raise RewriteValidationError("Model output did not contain text")
+        raise RewriteValidationError("Het modelresultaat bevat geen tekst.")
     text = text.strip()
     if _PREAMBLE_PATTERN.match(text):
-        raise RewriteValidationError("Model output contained a preamble")
+        raise RewriteValidationError("Het modelresultaat bevat een preambule.")
     if not text:
-        raise RewriteValidationError("Model output was empty")
+        raise RewriteValidationError("Het modelresultaat is leeg.")
     if _REFUSAL_PATTERN.match(text):
-        raise RewriteValidationError("Model refused the rewrite")
+        raise RewriteValidationError("Het model heeft het herschrijven geweigerd.")
     return RewriteResult(generated_text=text)
 
 
@@ -225,18 +224,6 @@ def _decode_response(response: Any) -> Any:
 # ---------------------------------------------------------------------------
 # Invocation workflow
 # ---------------------------------------------------------------------------
-
-
-async def _invoke(llm: Any, messages: list[dict[str, str]]) -> Any:
-    """Invoke an injected client using its async or synchronous interface."""
-
-    method = getattr(llm, "ainvoke", None)
-    if method is not None:
-        return await method(messages)
-    result = llm.invoke(messages)
-    if inspect.isawaitable(result):
-        return await result
-    return result
 
 
 def log_response(response: Any, processing_time: float) -> None:
@@ -279,7 +266,7 @@ def extract_usage(response: Any, processing_time: float) -> RewriteUsage:
     )
 
 
-async def rewrite_text(
+def rewrite_text(
     config: ServiceConfig,
     llm: Any,
     *,
@@ -304,10 +291,7 @@ async def rewrite_text(
     for attempt in range(config.limits.retries + 1):
 
         try:
-            response = await asyncio.wait_for(
-                _invoke(llm, messages),
-                timeout=config.llm.timeout,
-            )
+            response = llm.invoke(messages)
 
             processing_time = time.perf_counter() - start_time
 
@@ -318,7 +302,7 @@ async def rewrite_text(
             if isinstance(response, dict) and "parsed" in response:
                 if response["parsing_error"]:
                     raise RewriteValidationError(
-                        "Model output parsing failed"
+                        "Het modelresultaat kon niet worden verwerkt."
                     )
 
                 return validate_output(response["parsed"]), usage
@@ -328,13 +312,13 @@ async def rewrite_text(
         except RewriteValidationError:
             raise
 
-        except (ConnectionError, TimeoutError, asyncio.TimeoutError) as error:
+        except (ConnectionError, TimeoutError, httpx.TimeoutException, httpx.NetworkError) as error:
             if attempt >= config.limits.retries:
                 raise RewriteProviderError(
-                    "Model provider did not respond"
+                    "De modelprovider heeft niet gereageerd."
                 ) from error
 
         except Exception as error:
-            raise RewriteProviderError("Model provider failed") from error
+            raise RewriteProviderError("De aanroep van de modelprovider is mislukt.") from error
 
-    raise RewriteProviderError("Model provider failed")
+    raise RewriteProviderError("De aanroep van de modelprovider is mislukt.")

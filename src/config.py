@@ -38,6 +38,7 @@ class LimitsConfig(BaseModel):
 
     max_input_length: int = 4000
     max_attempts: int = 20
+    max_concurrent_rewrites: int = Field(default=2, ge=1)
     retries: int = 1
 
 
@@ -64,8 +65,6 @@ class PromptConfig(BaseModel):
         "Geef uitsluitend de herschreven tekst terug."
     )
     user_message: str = (
-        "Veld: {field}\nAanhefvorm: {address_form}\nRichtlijnen:\n{guidelines}\n\n"
-        "Tekst:\n{text}"
         "Veld: {field}\nAanhefvorm: {address_form}\n\n"
         "Tekst:\n{text}\n\n"
         "Herschrijf de tekst hierboven volgens de richtlijnen en schrijf "
