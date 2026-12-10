@@ -320,8 +320,9 @@ sudo and then registers its agent:
 
 - With `ALLOW_MU_AUTH_SUDO=true`, `write_agent_info` of
   `decide-ai-service-base` registers a versioned agent linked to a hash of the
-  mounted configuration. This needs `COMPOSE_FILE`, `COMPOSE_SERVICE` and the
-  compose file mounted into the container.
+  configuration whitelisted by `CONFIG_PATHS` and `CONFIG_ENV_VARS`. The build is
+  identified by the versioned component uri the agent points at with
+  `prov:specializationOf`.
 - With `ALLOW_MU_AUTH_SUDO=false`, the service uses the fixed agent URI
   `http://lblod.data.gift/id/components/hh-rewrite/v1.0.0`. The deployment must
   create this agent before rewrite requests are handled.
@@ -379,6 +380,8 @@ services:
     image: semantic-ai/hh-rewrite-service:0.1.0
     environment:
       CONFIG_PATH: /config/config.json
+      CONFIG_PATHS: /config/config.json
+      CONFIG_ENV_VARS: LOG_LEVEL
       ALLOW_MU_AUTH_SUDO: "false"
       MU_SPARQL_ENDPOINT: http://database:8890/sparql
       MU_SPARQL_UPDATEPOINT: http://database:8890/sparql
@@ -386,7 +389,6 @@ services:
       LLM__API_KEY: ${LLM_API_KEY}
     volumes:
       - ./config/config.json:/config/config.json:ro
-      - ./docker-compose.yml:/tmp/docker-compose.yaml:ro
     depends_on:
       database:
         condition: service_healthy
@@ -408,15 +410,14 @@ services:
       context: ../hh-rewrite-service
     environment:
       CONFIG_PATH: /config/config.json
-      COMPOSE_FILE: /tmp/docker-compose.yaml
-      COMPOSE_SERVICE: rewrite
+      CONFIG_PATHS: /config/config.json
+      CONFIG_ENV_VARS: LOG_LEVEL,LLM__MODEL_NAME,LLM__BASE_URL
       ALLOW_MU_AUTH_SUDO: "true"
       MU_SPARQL_ENDPOINT: http://database:8890/sparql
       MU_SPARQL_UPDATEPOINT: http://database:8890/sparql
       LOG_LEVEL: INFO
     volumes:
       - ./config/config-ollama.json:/config/config.json:ro
-      - ./docker-compose.yml:/tmp/docker-compose.yaml:ro
     depends_on:
       database:
         condition: service_healthy
@@ -464,11 +465,10 @@ different model or Ollama endpoint is used, update both `llm.model_name` and
 `llm.base_url` in the mounted configuration, or override them with
 `LLM__MODEL_NAME` and `LLM__BASE_URL`.
 
-With `ALLOW_MU_AUTH_SUDO: "true"`, the deployment mounts the Compose file and
-sets `COMPOSE_FILE` and `COMPOSE_SERVICE`. Those values allow startup to
-register the versioned agent through `decide-ai-service-base`. If the
-deployment creates the fixed agent and does not permit sudo, use
-`ALLOW_MU_AUTH_SUDO: "false"` instead.
+With `ALLOW_MU_AUTH_SUDO: "true"`, the deployment must whitelist the configuration
+with `CONFIG_PATHS` and `CONFIG_ENV_VARS`; that whitelist is what the base library
+records for the versioned agent it registers. If the deployment creates the fixed
+agent and does not permit sudo, use `ALLOW_MU_AUTH_SUDO: "false"` instead.
 
 ### Guideline and prompt configuration
 
