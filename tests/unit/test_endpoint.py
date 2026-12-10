@@ -290,7 +290,7 @@ def test_wait_for_triplestore_retries_without_sudo(monkeypatch):
 def test_startup_registers_agent_only_with_sudo(monkeypatch, sudo, expected_agent):
     """Register the agent through write_agent_info with sudo, else use the fixed URI."""
 
-    def fake_write_agent_info(service_base):
+    def fake_write_agent_info(service_base, agent_suffix_or_subcomponent=""):
         web.app.state.agent_uris[""] = "http://example.org/agent/registered"
 
     monkeypatch.setattr(web, "ALLOW_MU_AUTH_SUDO", sudo)
