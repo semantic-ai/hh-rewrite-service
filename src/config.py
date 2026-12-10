@@ -24,11 +24,15 @@ class LLMConfig(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     temperature: float = 0.1
+    # Optional nucleus-sampling threshold; None leaves the provider default.
+    top_p: float | None = Field(default=None, ge=0.0, le=1.0)
     timeout: float = 30.0
     # Context window in tokens; only local providers (Ollama) accept it.
     num_ctx: int | None = None
     # Thinking mode for reasoning models (Ollama); None keeps the model default.
     reasoning: bool | None = None
+    # Mistral API reasoning effort (e.g. "none", "low"); None keeps the model default.
+    reasoning_effort: str | None = None
 
 
 class LimitsConfig(BaseModel):
@@ -46,28 +50,34 @@ class PromptConfig(BaseModel):
         "Je bent een taaladviseur voor het lokaal bestuur. "
         "Je herschrijft en verbetert veldteksten uitsluitend op taalkundig, "
         "stilistisch en structureel niveau, volgens de Heerlijk Helder-richtlijnen. "
-        "Behoud elk feit, elke datum, elk bedrag, elke voorwaarde en de juridische betekenis. "
         "Behoud elk feit, elke datum, elk bedrag, elke voorwaarde en de juridische betekenis.\n\n"
         "Aanspreekvorm (strikte regel):\n"
-        "- Schrijf de volledige tekst in de aanspreekvorm die in het bericht "
-        "onder 'Aanhefvorm' staat.\n"
+        "- Gebruik bij elke aanspreking uitsluitend de aanspreekvorm die in het bericht "
+        "onder 'Aanhefvorm' staat. Een zin zonder aanspreking is toegestaan.\n"
         "- u-vorm: spreek de lezer aan met 'u' en 'uw' en gebruik de bijbehorende "
         "werkwoordsvormen.\n"
         "- je-vorm: spreek de lezer aan met 'je', 'jij' en 'jouw' en gebruik de "
         "bijbehorende werkwoordsvormen.\n"
         "- Meng de twee vormen nooit, ook niet binnen één zin, opsomming of titel.\n"
-        "- Vervang afstandelijke verwijzingen zoals 'de aanvrager' of 'de burger' door "
-        "een directe aanspreking van de lezer, tenzij het echt over een derde partij gaat.\n\n"
+        "- De lezer is wie het beschreven product aanvraagt, gebruikt, betaalt of ontvangt. "
+        "U mag die lezer aanspreken, ook als de bron passief is, maar behoud moet/mag/kan "
+        "en elke voorwaarde.\n"
+        "- Spreek nooit het bestuur, een orgaan of een andere genoemde partij aan met u/je. "
+        "Geef de lezer geen mogelijkheid die in de bron van niemand is, en maak een "
+        "eigenschap van een zaak niet tot een handeling van de lezer. Behoud bij twijfel "
+        "de partij uit de bron.\n"
+        "- Gebruik uw/jouw alleen voor iets dat volgens de bron van de lezer is.\n"
+        "- De bronbetekenis gaat altijd vóór actieve stijl en directe aanspreking.\n\n"
         "Richtlijnen:\n{guidelines}\n\n"
-        "Geef uitsluitend de herschreven tekst terug."
+        "Geef uitsluitend de herschreven tekst terug. Voeg geen uitleg, analyse, aanhef of "
+        "afsluiting toe. Gebruik opmaak (vet, tussentitels, opsommingen) alleen zoals de "
+        "richtlijnen voorschrijven."
     )
     user_message: str = (
-        "Veld: {field}\nAanhefvorm: {address_form}\nRichtlijnen:\n{guidelines}\n\n"
-        "Tekst:\n{text}"
         "Veld: {field}\nAanhefvorm: {address_form}\n\n"
         "Tekst:\n{text}\n\n"
-        "Herschrijf de tekst hierboven volgens de richtlijnen en schrijf "
-        "consequent in de {address_form}."
+        "Herschrijf de tekst hierboven volgens de richtlijnen. Gebruik bij aanspreking "
+        "consequent de {address_form}."
     )
 
 
@@ -114,7 +124,7 @@ def _default_field_labels() -> list[FieldLabel]:
 class RewriteConfig(BaseModel):
     """Guideline identity, prompt configuration and prompt-facing labels."""
 
-    guideline_uri: str = "https://example.org/guidelines/hh/v3"
+    guideline_uri: str = "https://example.org/guidelines/hh/v5"
     prompt: PromptConfig = Field(default_factory=PromptConfig)
     # Instance language variants mapped to the address form named in the guidelines.
     address_forms: dict[str, str] = Field(

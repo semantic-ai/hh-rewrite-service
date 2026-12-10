@@ -104,6 +104,7 @@ def make_llm(config: ServiceConfig) -> Any:
             api_key=config.llm.api_key,
             base_url=config.llm.base_url,
             temperature=config.llm.temperature,
+            top_p=config.llm.top_p,
             timeout=config.llm.timeout,
         )
         return LangChainLlmClient(model.with_structured_output(RewriteResult, include_raw=True))
@@ -129,11 +130,15 @@ def make_llm(config: ServiceConfig) -> Any:
     if provider == "mistralai":
         from langchain_mistralai import ChatMistralAI
 
+        model_kwargs = {}
+        if config.llm.reasoning_effort is not None:
+            model_kwargs["reasoning_effort"] = config.llm.reasoning_effort
         model = ChatMistralAI(
             model=config.llm.model_name,
             api_key=config.llm.api_key,
             endpoint=config.llm.base_url,
             temperature=config.llm.temperature,
+            model_kwargs=model_kwargs,
         )
         return LangChainLlmClient(model.with_structured_output(RewriteResult, include_raw=True))
     raise ValueError(f"Unsupported LLM provider: {config.llm.provider}")

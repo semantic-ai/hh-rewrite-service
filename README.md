@@ -110,6 +110,7 @@ For example, one stored generation activity has this shape:
   lpdcExt:hasGenerationActivity <http://data.lblod.info/id/field-generations/example> ;
     prov:wasAssociatedWith <http://lblod.data.gift/id/components/hh-rewrite/v1.0.0> ;
     prov:used <https://example.org/guidelines/hh/v3> ;
+    prov:used <https://example.org/guidelines/hh/v4> ;
     ext:addressForm "nl-be-x-formal" ;
     dct:language "nl" ;
     ext:performedAICall <http://data.lblod.info/id/ai-call/example> .
@@ -175,6 +176,7 @@ service selects and fetches one guideline for the request:
 
 1. `rewrite.guideline_uri` in [config.json](./config.json) identifies the
   guideline version, for example `https://example.org/guidelines/hh/v3`.
+  guideline version, for example `https://example.org/guidelines/hh/v4`.
 2. `data.relationships.guideline.data`, when present, identifies the guideline
   resource for that request. Its `id` must be an absolute URI.
 3. The service reads the matching `ext:Guideline` resource through
@@ -196,6 +198,7 @@ The relationships do not all need to be filled in:
 | `public-service` | **Yes** | `{ "data": { "type": "public-services", "id": "123" } }` | Existing LPDC product/service instance that provides the context for the rewrite. The service reads settings such as its Dutch language variant from this resource. |
 | `field-generation` | No | Omit it, or send `{ "data": null }`. To reuse a known generation, send `{ "data": { "type": "field-generations", "id": "..." } }`. | Stable parent grouping all rewrite attempts for the same field. If omitted or null, the service finds or creates it from `public-service`, `related-subject` and `related-field`. |
 | `guideline` | No | Omit it, or send `{ "data": null }`. To select a request-specific guideline, send `{ "data": { "type": "guidelines", "id": "https://example.org/guidelines/hh/v3" } }`. | Versioned `ext:Guideline` resource used to build the prompt. If omitted or null, the service uses `rewrite.guideline_uri`. The identifier must be an absolute URI. |
+| `guideline` | No | Omit it, or send `{ "data": null }`. To select a request-specific guideline, send `{ "data": { "type": "guidelines", "id": "https://example.org/guidelines/hh/v4" } }`. | Versioned `ext:Guideline` resource used to build the prompt. If omitted or null, the service uses `rewrite.guideline_uri`. The identifier must be an absolute URI. |
 
 An identifier can be a short JSON:API id such as `"123"` or an absolute
 resource URI. Relationship types are interpreted by the caller and should
@@ -359,6 +362,7 @@ environment:
   LLM__TIMEOUT: "30"
   LIMITS__MAX_INPUT_LENGTH: "4000"
   REWRITE__GUIDELINE_URI: https://example.org/guidelines/hh/v3
+  REWRITE__GUIDELINE_URI: https://example.org/guidelines/hh/v4
 ```
 
 The environment override is applied after the JSON file is loaded. This makes
